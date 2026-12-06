@@ -12,13 +12,13 @@ import (
 
 type AuthRepository struct {
 	collection *mongo.Collection // users collection
-	refreshTokensCollection *mongo.Collection
+	userSessionsCollection *mongo.Collection
 }
 
 func NewAuthRepository() *AuthRepository {
 	return &AuthRepository{
 		collection: database.Collection(database.UsersCollection),
-		refreshTokensCollection: database.Collection(database.RefreshTokensCollection),
+		userSessionsCollection: database.Collection(database.UserSessionsCollection),
 	}
 }
 
@@ -35,6 +35,10 @@ func (repository *AuthRepository) Count(mail string) (int64, error) {
 
 // Insert a single user
 func (repository *AuthRepository) InsertUser(user *models.UserModel) error {
+	if user == nil {
+		return errors.ErrInvalidCredentials
+	}
+
 	result, err := repository.collection.InsertOne(context.TODO(), user)
 	if err != nil {
 		return err
@@ -45,8 +49,12 @@ func (repository *AuthRepository) InsertUser(user *models.UserModel) error {
 }
 
 // Insert a single Token
-func (repository *AuthRepository) InsertToken(token *models.JWTRegreshTokenModel) error {
-	result, err := repository.refreshTokensCollection.InsertOne(context.TODO(), token)
+func (repository *AuthRepository) InsertUserSession(token *models.UserSessionModel) error {
+	if token == nil {
+		return errors.ErrInvalidCredentials
+	}
+
+	result, err := repository.userSessionsCollection.InsertOne(context.TODO(), token)
 	if err != nil {
 		return err
 	}
@@ -67,4 +75,35 @@ func (repository *AuthRepository) GetUserByEmail(mail string) (*models.UserModel
 	}
 
 	return &user, nil
+}
+
+// Get user session by refreshToken
+func (repository *AuthRepository) GetUserSessionByRefreshToken(refreshToken string) (*models.UserSessionModel, error) {
+	if refreshToken == "" {
+		return nil, errors.ErrInvalidCredentials
+	}
+
+	var userSession models.UserSessionModel
+	if err := repository.userSessionsCollection.FindOne(context.TODO(), bson.M{"refreshToken": refreshToken}).Decode(&userSession); err != nil {
+		return nil, err
+	}
+
+	return &userSession, nil
+}
+
+// Update user session
+func (repository *AuthRepository) UpdateUserSession(refreshToken string, fields bson.M) error {
+	if refreshToken == "" {
+		return errors.ErrInvalidCredentials
+	}
+
+	result, err := repository.userSessionsCollection.UpdateOne(context.TODO(), bson.M{"refreshToken": refreshToken}, bson.M{"$set": fields})
+	if err != nil {
+		return err
+	}
+	if result.MatchedCount == 0 || result.ModifiedCount == 0 {
+		return errors.ErrUserSessionNotFound
+	}
+
+	return nil
 }
